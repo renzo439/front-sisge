@@ -129,11 +129,11 @@ function Application({ token, onSignOut, error, onError }: { token: string; onSi
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
   }, [])
-  const refreshMe = useCallback(async () => {
-    setMeLoading(true)
-    try { setMe(await getMe(token)); setForbiddenReemplazos(false) } catch { setMe(null) } finally { setMeLoading(false) }
+  const refreshMe = useCallback(async (initial = false) => {
+    if (initial) setMeLoading(true)
+    try { setMe(await getMe(token)); setForbiddenReemplazos(false) } catch { if (initial) setMe(null) } finally { if (initial) setMeLoading(false) }
   }, [token])
-  useEffect(() => { void refreshMe() }, [refreshMe])
+  useEffect(() => { void refreshMe(true) }, [refreshMe])
   useEffect(() => {
     const onFocus = () => { void refreshMe() }
     const onForbidden = () => { setForbiddenReemplazos(true); void refreshMe() }
