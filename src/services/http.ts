@@ -18,6 +18,8 @@ export async function api<T = unknown>(token: string, path: string, init: Reques
   const data = await response.json().catch(() => ({}))
   if (!response.ok) {
     if (response.status === 401) window.dispatchEvent(new Event('sisge-session-invalid'))
+    if (response.status === 413) throw new ApiError('El archivo es demasiado grande para el servidor.', 413)
+    if (response.status === 504) throw new ApiError('El servidor tardó demasiado en procesar la solicitud.', 504)
     throw new ApiError(data.message ?? 'La solicitud no pudo completarse', response.status, data.details)
   }
   return data as T
