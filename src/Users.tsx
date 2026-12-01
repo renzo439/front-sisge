@@ -156,7 +156,7 @@ function OrganizationUsers({ token, request, organizations, roles, canManage, on
         <label>Nombre<input value={form.nombre} maxLength={100} onChange={(event) => update('nombre', event.target.value)} required /></label>
         <label>Apellido<input value={form.apellido} maxLength={100} onChange={(event) => update('apellido', event.target.value)} required /></label>
         <label>Usuario<input value={form.username} maxLength={100} pattern="[A-Za-z0-9._-]+" title="Solo letras, dígitos, punto, guion y guion bajo" onChange={(event) => update('username', event.target.value)} required placeholder="ana.perez" /></label>
-        <label>Correo electrónico<input type="email" value={form.email} maxLength={255} onChange={(event) => update('email', event.target.value)} required /></label>
+        <label>Correo electróúnico<input type="email" value={form.email} maxLength={255} onChange={(event) => update('email', event.target.value)} required /></label>
         <label className="check-label"><input type="checkbox" checked={form.manualPassword} onChange={(event) => update('manualPassword', event.target.checked)} /> Definir contraseña manualmente</label>
         {form.manualPassword && <label>Contraseña<div className="inline-field"><input type={form.showPassword ? 'text' : 'password'} value={form.password} minLength={8} maxLength={100} onChange={(event) => update('password', event.target.value)} required /><button type="button" className="secondary" onClick={() => update('showPassword', !form.showPassword)}>{form.showPassword ? 'Ocultar' : 'Mostrar'}</button></div></label>}
         <label>Rol<select value={form.rol} onChange={(event) => update('rol', event.target.value)} required><option value="">Seleccionar rol</option>{roles.map(role => <option key={role.id} value={role.nombre}>{role.nombre}</option>)}</select></label>
@@ -306,7 +306,7 @@ function GlobalMemberships({ token, request, roles }: { token: string; request: 
   return <div className="stack">
     <section className="card filter-card"><form onSubmit={(event) => event.preventDefault()}><label>Buscar<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Nombre, apellido, usuario, email, rol global, organización o rol" /></label></form></section>
     {error && <div className="alert error"><span>{error}</span></div>}
-    {forbidden ? <div className="alert error"><span>Sin permisos para gestionar usuarios</span></div> : <section className="card table-card"><div className="card-heading"><div><h2>Membresías de usuarios</h2><p>Vista global por usuario y organización.</p></div>{loading && <span className="field-note"><span className="spinner" /> Cargando.</span>}</div>
+    {forbidden ? <div className="alert error"><span>Sin permisos para gestionar usuarios</span></div> : <section className="card table-card"><div className="card-heading"><div><h2>Membresías de usuarios</h2><p>Vista global por usuario y organización.</p></div>{loading && <span className="field-note"><span className="spinner" /> Cargando…</span>}</div>
       {loading && !rows && <p className="empty">Cargando membresías.</p>}
       {rows && (rows.length ? <div className="scroll-table"><table><thead><tr><th>Usuario</th><th>Nombre</th><th>DNI</th><th>Email</th><th>Organización</th><th>Rol</th><th>Estado</th><th>Rol global</th><th>Alta</th><th>Acciones</th></tr></thead><tbody>{rows.map((row, index) => <tr key={`${row.usuarioId}-${row.organizacionId ?? 'none'}-${index}`}><td>{row.username || '-'}</td><td>{fullName(row)}</td><td>{row.dni || '-'}</td><td>{row.email}</td><td>{row.organizacionNombre ?? 'Sin organización'}</td><td>{row.rol ?? '-'}</td><td>{row.membresiaEstado ?? row.estado ?? '-'}</td><td>{row.rolGlobal ?? '-'}</td><td>{formatDate(row.createdAt ?? null)}</td><td><button className="link-button" onClick={() => setEditing(row)}>Editar</button></td></tr>)}</tbody></table></div> : <p className="empty">No hay usuarios para los filtros seleccionados.</p>)}
     </section>}
@@ -328,6 +328,6 @@ function MembershipEditDialog({ row, roles, saving, onCancel, onSave }: { row: G
       <label>Rol en organización<select value={form.rol} onChange={(e) => setForm({ ...form, rol: e.target.value })} disabled={row.organizacionId == null || !roles.length}><option value="">Sin cambio / sin rol</option>{roles.map(role => <option key={role.id} value={role.nombre}>{role.nombre}</option>)}</select></label>
     </div>
     {row.organizacionId == null && <p className="field-note">Este usuario no tiene organización asociada; solo se actualizarán sus datos.</p>}
-    <div className="action-group"><button className="secondary" type="button" onClick={onCancel} disabled={saving}>Cancelar</button><button className="primary" disabled={saving}>{saving ? <><span className="spinner" />Guardando.</> : 'Guardar cambios'}</button></div>
+    <div className="action-group"><button className="secondary" type="button" onClick={onCancel} disabled={saving}>Cancelar</button><button className="primary" disabled={saving}>{saving ? <><span className="spinner" />Guardando…</> : 'Guardar cambios'}</button></div>
   </form></div>
 }
