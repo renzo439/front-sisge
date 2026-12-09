@@ -6,6 +6,7 @@ export const MODULE_PERMISSIONS = {
   auditoria: ['AUDITORIA_VER'],
   administracion: ['USUARIOS_GESTIONAR', 'PERMISOS_GESTIONAR', 'ORGANIZACIONES_GESTIONAR', 'ROLES_GESTIONAR'],
   reemplazos: ['REEMPLAZANTES_VER', 'REEMPLAZOS_NUEVA_CARGA', 'REEMPLAZOS_IMPORTACIONES', 'REEMPLAZOS_PENDIENTE_REVISION', 'IMPORTACIONES_APROBAR', 'IMPORTACIONES_CERRAR'],
+  concursos: ['CONCURSOS_VER', 'CONCURSOS_IMPORTAR', 'CONCURSOS_EDITAR'],
 } as const
 
 export const REEMPLAZOS_ROUTE_PERMISSIONS = {
@@ -67,6 +68,10 @@ export function canAccessReemplazosRoute(me: Me | null | undefined, path: string
   return hasPermission(me, 'REEMPLAZANTES_VER')
 }
 
+export function canAccessConcursos(me: Me | null | undefined): boolean {
+  return hasPermission(me, 'CONCURSOS_VER')
+}
+
 export function canAccessPersonal(me: Me | null | undefined): boolean { return hasPermission(me, 'LEGAJOS_VER') || hasPermission(me, 'PERSONAL_VER') }
 export function canAccessAuditoria(me: Me | null | undefined): boolean { return hasPermission(me, 'AUDITORIA_VER') }
 export function canAccessAdministracion(me: Me | null | undefined): boolean { return hasAnyPermission(me, MODULE_PERMISSIONS.administracion) }
@@ -78,6 +83,7 @@ export function getDefaultPath(me: Me | null | undefined): string {
   if (canAccessReemplazos(me)) return hasPermission(me, 'REEMPLAZANTES_VER') ? '/reemplazos/historico' : '/reemplazos'
   if (canAccessPersonal(me)) return '/personal/legajos'
   if (canAccessAuditoria(me)) return '/auditoria/relevamiento'
+  if (canAccessConcursos(me)) return '/concursos'
   if (canAccessAdministracion(me)) return '/administracion/usuarios'
   return '/configuracion/perfil'
 }

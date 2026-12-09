@@ -43,4 +43,21 @@ describe('App', () => {
     expect(screen.getByText('historico.xlsx')).toBeTruthy()
     expect(screen.queryByText('Cargando permisos…')).toBeNull()
   })
+
+  it('muestra el acceso a Concursos con el permiso CONCURSOS_VER', async () => {
+    localStorage.setItem('sisge-token', 'token')
+    vi.mocked(getMe).mockResolvedValueOnce({ ...me, globalPermissions: ['CONCURSOS_VER'] })
+    window.history.replaceState({}, '', '/concursos')
+    render(<App />)
+    expect(await screen.findByRole('button', { name: /Concursos/ })).toBeTruthy()
+    expect(await screen.findByText('Sin permiso para importar')).toBeTruthy()
+  })
+
+  it('oculta el acceso a Concursos sin el permiso CONCURSOS_VER', async () => {
+    localStorage.setItem('sisge-token', 'token')
+    window.history.replaceState({}, '', '/concursos')
+    render(<App />)
+    await screen.findAllByText('Reemplazos')
+    expect(screen.queryByRole('button', { name: /Concursos/ })).toBeNull()
+  })
 })

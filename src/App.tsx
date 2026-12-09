@@ -5,12 +5,14 @@ import PersonalSurvey from './PersonalSurvey'
 import Permissions, { type Permission } from './Permissions'
 import Users from './Users'
 import DashboardReemplazos from './DashboardReemplazos'
+import Concursos from './Concursos'
 import { getMe, login, type Me, type OrganizationSummary } from './services/authService'
 import { api, ApiError, message } from './services/http'
 import {
-  canAccessAdministración,
-  canAccessAuditoría,
-  canAccessConfiguración,
+  canAccessAdministracion,
+  canAccessAuditoria,
+  canAccessConcursos,
+  canAccessConfiguracion,
   canAccessDashboard,
   canAccessPersonal,
   canAccessReemplazos,
@@ -90,12 +92,13 @@ function App() {
   return <Application token={token} onSignOut={signOut} error={error} onError={setError} />
 }
 
-type ModuleAccess = { dashboardAllowed: boolean; personalAllowed: boolean; replacementsAllowed: boolean; administracionAllowed: boolean; auditoriaAllowed: boolean; configuracionAllowed: boolean }
+type ModuleAccess = { dashboardAllowed: boolean; personalAllowed: boolean; replacementsAllowed: boolean; concursosAllowed: boolean; administracionAllowed: boolean; auditoriaAllowed: boolean; configuracionAllowed: boolean }
 function isPathAllowed(path: string, access: ModuleAccess) {
   if (path === '/') return false
   if (path === '/dashboard' || path.startsWith('/dashboard/')) return access.dashboardAllowed
   if (path.startsWith('/personal')) return access.personalAllowed
   if (path.startsWith('/reemplazos')) return access.replacementsAllowed
+  if (path.startsWith('/concursos')) return access.concursosAllowed
   if (path.startsWith('/administracion')) return access.administracionAllowed
   if (path.startsWith('/auditoria')) return access.auditoriaAllowed
   if (path.startsWith('/configuracion')) return access.configuracionAllowed
@@ -114,9 +117,10 @@ function Application({ token, onSignOut, error, onError }: { token: string; onSi
   const replacementsAllowed = canAccessReemplazos(me)
   const dashboardAllowed = canAccessDashboard(me)
   const personalAllowed = canAccessPersonal(me)
-  const auditoriaAllowed = canAccessAuditoría(me)
-  const administracionAllowed = canAccessAdministración(me)
-  const configuracionAllowed = canAccessConfiguración()
+  const concursosAllowed = canAccessConcursos(me)
+  const auditoriaAllowed = canAccessAuditoria(me)
+  const administracionAllowed = canAccessAdministracion(me)
+  const configuracionAllowed = canAccessConfiguracion()
   const defaultPath = useMemo(() => getDefaultPath(me), [me])
 
   function navigate(next: string, replace = false) {
@@ -165,13 +169,13 @@ function Application({ token, onSignOut, error, onError }: { token: string; onSi
 
   useEffect(() => {
     if (meLoading) return
-    const allowed = isPathAllowed(path, { dashboardAllowed, personalAllowed, replacementsAllowed, administracionAllowed, auditoriaAllowed, configuracionAllowed })
+    const allowed = isPathAllowed(path, { dashboardAllowed, personalAllowed, replacementsAllowed, concursosAllowed, administracionAllowed, auditoriaAllowed, configuracionAllowed })
     if (path === '/' || !allowed) navigate(defaultPath, true)
-  }, [meLoading, path, defaultPath, dashboardAllowed, personalAllowed, replacementsAllowed, administracionAllowed, auditoriaAllowed, configuracionAllowed])
+  }, [meLoading, path, defaultPath, dashboardAllowed, personalAllowed, replacementsAllowed, concursosAllowed, administracionAllowed, auditoriaAllowed, configuracionAllowed])
 
   const effectiveReplacementsAllowed = replacementsAllowed && !forbiddenReemplazos
   const canMigrateReemplazos = can('IMPORTACIONES_APROBAR') && can('IMPORTACIONES_CERRAR')
-  const content = orgConfigError ? <div className="alert error"><span>{orgConfigError}</span></div> : routeContent(path, { token, can, onError, navigate, me, meLoading, activeOrganization, activeOrganizationId, replacementsAllowed: effectiveReplacementsAllowed, canMigrateReemplazos, dashboardAllowed, personalAllowed, auditoriaAllowed, administracionAllowed, configuracionAllowed })
+  const content = orgConfigError ? <div className="alert error"><span>{orgConfigError}</span></div> : routeContent(path, { token, can, onError, navigate, me, meLoading, activeOrganization, activeOrganizationId, replacementsAllowed: effectiveReplacementsAllowed, canMigrateReemplazos, dashboardAllowed, personalAllowed, concursosAllowed, auditoriaAllowed, administracionAllowed, configuracionAllowed })
   return <main className={collapsed ? 'app-layout sidebar-collapsed' : 'app-layout'}>
     <Sidebar path={path} collapsed={collapsed} onToggle={() => setCollapsed(value => !value)} onNavigate={navigate} onSignOut={onSignOut} replacementsAllowed={effectiveReplacementsAllowed} dashboardAllowed={dashboardAllowed} personalAllowed={personalAllowed} auditoriaAllowed={auditoriaAllowed} administracionAllowed={administracionAllowed} configuracionAllowed={configuracionAllowed} can={can} />
     <section className="app-main">
@@ -187,6 +191,7 @@ function Sidebar({ path, collapsed, onToggle, onNavigate, onSignOut, replacement
   const groups = [
     dashboardAllowed ? { label: 'Dashboard', icon: '◫', path: '/dashboard', children: [] } : null,
     personalAllowed ? { label: 'Personal', icon: 'P', path: '/personal/legajos', children: [{ label: 'Legajos', path: '/personal/legajos' }] } : null,
+    can('CONCURSOS_VER') ? { label: 'Concursos', icon: '◈', path: '/concursos', children: [] } : null,
     replacementsAllowed ? { label: 'Reemplazos', icon: 'R', path: '/reemplazos', children: [
       can('REEMPLAZOS_NUEVA_CARGA') ? { label: 'Nueva carga', path: '/reemplazos/nueva-carga' } : null,
       can('REEMPLAZOS_IMPORTACIONES') ? { label: 'Importaciones', path: '/reemplazos/importaciones' } : null,
@@ -208,13 +213,13 @@ function Sidebar({ path, collapsed, onToggle, onNavigate, onSignOut, replacement
 }
 
 function PageHeader({ path }: { path: string }) {
-  const pages: Record<string, [string, string]> = { '/dashboard': ['Dashboard', 'Resumen de la gestión de Recursos Humanos'], '/personal/legajos': ['Legajos', 'Consulta y gestión de la información del personal.'], '/reemplazos': ['Reemplazos', 'Gestión y seguimiento de reemplazantes.'], '/reemplazos/nueva-carga': ['Nueva carga de reemplazos', 'Importe el archivo Excel con la información de reemplazantes.'], '/reemplazos/importaciones': ['Importaciones de reemplazos', 'Consulte el estado y detalle de cada carga.'], '/reemplazos/pendientes': ['Pendientes de revisión', 'Gestione las importaciones pendientes de control.'], '/reemplazos/migrar-historico': ['Migrar histórico', 'Importe el histórico consolidado y asocie las importaciones a una organización.'], '/reemplazos/historico': ['Histórico de reemplazos', 'Consulta de registros consolidados.'], '/auditoria/relevamiento': ['Relevamiento de personal', 'Controlá que la información del personal se encuentre completa y actualizada.'], '/auditoria/importaciones': ['Importar personal', 'Importá información del personal para iniciar un nuevo relevamiento.'], '/administracion/usuarios': ['Usuarios', 'Alta de usuarios por organización.'], '/administracion/roles-y-permisos': ['Roles y permisos', 'Alta, edición y baja de roles y sus permisos.'], '/administracion/permisos': ['Permisos', 'Alta, edición y baja de permisos.'], '/administracion/organizaciones': ['Organizaciones', 'Alta, edición y baja de organizaciones.'] }
+  const pages: Record<string, [string, string]> = { '/dashboard': ['Dashboard', 'Resumen de la gestión de Recursos Humanos'], '/personal/legajos': ['Legajos', 'Consulta y gestión de la información del personal.'], '/concursos': ['Concursos', 'Importación y gestión de los datos de concursos.'], '/reemplazos': ['Reemplazos', 'Gestión y seguimiento de reemplazantes.'], '/reemplazos/nueva-carga': ['Nueva carga de reemplazos', 'Importe el archivo Excel con la información de reemplazantes.'], '/reemplazos/importaciones': ['Importaciones de reemplazos', 'Consulte el estado y detalle de cada carga.'], '/reemplazos/pendientes': ['Pendientes de revisión', 'Gestione las importaciones pendientes de control.'], '/reemplazos/migrar-historico': ['Migrar histórico', 'Importe el histórico consolidado y asocie las importaciones a una organización.'], '/reemplazos/historico': ['Histórico de reemplazos', 'Consulta de registros consolidados.'], '/auditoria/relevamiento': ['Relevamiento de personal', 'Controlá que la información del personal se encuentre completa y actualizada.'], '/auditoria/importaciones': ['Importar personal', 'Importá información del personal para iniciar un nuevo relevamiento.'], '/administracion/usuarios': ['Usuarios', 'Alta de usuarios por organización.'], '/administracion/roles-y-permisos': ['Roles y permisos', 'Alta, edición y baja de roles y sus permisos.'], '/administracion/permisos': ['Permisos', 'Alta, edición y baja de permisos.'], '/administracion/organizaciones': ['Organizaciones', 'Alta, edición y baja de organizaciones.'] }
   const current = pages[path] ?? (path.startsWith('/personal/legajos/') ? ['Legajo', 'Información consolidada del personal.'] : undefined)
-  return current ? <div className="page-header"><div><p className="eyebrow">{path.startsWith('/auditoria') ? 'AUDITORÍA' : path.startsWith('/reemplazos') ? 'REEMPLAZOS' : path.startsWith('/personal') ? 'PERSONAL' : 'SISGE'}</p><h1>{current[0]}</h1><p>{current[1]}</p></div></div> : null
+  return current ? <div className="page-header"><div><p className="eyebrow">{path.startsWith('/auditoria') ? 'AUDITORÍA' : path.startsWith('/reemplazos') ? 'REEMPLAZOS' : path.startsWith('/concursos') ? 'CONCURSOS' : path.startsWith('/personal') ? 'PERSONAL' : 'SISGE'}</p><h1>{current[0]}</h1><p>{current[1]}</p></div></div> : null
 }
-function Breadcrumb({ path }: { path: string }) { const labels = path.split('/').filter(Boolean).map(part => ({ dashboard: 'Dashboard', personal: 'Personal', legajos: 'Legajos', reemplazos: 'Reemplazos', auditoria: 'Auditoría', administracion: 'Administración', configuracion: 'Configuración', 'nueva-carga': 'Nueva carga', importaciones: 'Importaciones', pendientes: 'Pendientes', historico: 'Histórico', 'migrar-historico': 'Migrar histórico', relevamiento: 'Relevamiento', validacion: 'Validación', diferencias: 'Diferencias', historial: 'Historial', usuarios: 'Usuarios', 'roles-y-permisos': 'Roles y permisos', permisos: 'Permisos', organizaciones: 'Organizaciones', perfil: 'Perfil', preferencias: 'Preferencias' }[part] ?? part)); return <div className="breadcrumbs">{labels.join(' > ')}</div> }
+function Breadcrumb({ path }: { path: string }) { const labels = path.split('/').filter(Boolean).map(part => ({ dashboard: 'Dashboard', personal: 'Personal', legajos: 'Legajos', reemplazos: 'Reemplazos', concursos: 'Concursos', auditoria: 'Auditoría', administracion: 'Administración', configuracion: 'Configuración', 'nueva-carga': 'Nueva carga', importaciones: 'Importaciones', pendientes: 'Pendientes', historico: 'Histórico', 'migrar-historico': 'Migrar histórico', relevamiento: 'Relevamiento', validacion: 'Validación', diferencias: 'Diferencias', historial: 'Historial', usuarios: 'Usuarios', 'roles-y-permisos': 'Roles y permisos', permisos: 'Permisos', organizaciones: 'Organizaciones', perfil: 'Perfil', preferencias: 'Preferencias' }[part] ?? part)); return <div className="breadcrumbs">{labels.join(' > ')}</div> }
 
-type RouteContext = { token: string; can: (permission: string) => boolean; onError: (message: string) => void; navigate: (path: string, replace?: boolean) => void; me: Me | null; meLoading: boolean; activeOrganization: OrganizationSummary | null; activeOrganizationId: string; replacementsAllowed: boolean; canMigrateReemplazos: boolean; dashboardAllowed: boolean; personalAllowed: boolean; auditoriaAllowed: boolean; administracionAllowed: boolean; configuracionAllowed: boolean }
+type RouteContext = { token: string; can: (permission: string) => boolean; onError: (message: string) => void; navigate: (path: string, replace?: boolean) => void; me: Me | null; meLoading: boolean; activeOrganization: OrganizationSummary | null; activeOrganizationId: string; replacementsAllowed: boolean; canMigrateReemplazos: boolean; dashboardAllowed: boolean; personalAllowed: boolean; concursosAllowed: boolean; auditoriaAllowed: boolean; administracionAllowed: boolean; configuracionAllowed: boolean }
 function routeContent(path: string, context: RouteContext) {
   if (context.meLoading) return <p className="empty">Cargando permisos…</p>
   const denied = (msg = 'Sin permiso') => <AccessDenied message={msg} />
@@ -236,7 +241,12 @@ function routeContent(path: string, context: RouteContext) {
     if (path === '/reemplazos/migrar-historico') return context.canMigrateReemplazos ? <Migration token={context.token} can={context.can} request={api} /> : denied()
     if (path === '/reemplazos/historico') return context.can('REEMPLAZANTES_VER') ? <History token={context.token} request={api} onError={context.onError} organizations={context.me?.global ? context.me.organizaciones : org} global={Boolean(context.me?.global)} organizationId={context.activeOrganizationId} /> : denied()
     return denied('Sin permiso')
-  }  if (path.startsWith('/auditoria')) {
+  }
+  if (path === '/concursos' || path.startsWith('/concursos/')) {
+    if (!context.concursosAllowed) return denied()
+    return <Concursos token={context.token} can={context.can} request={api} />
+  }
+  if (path.startsWith('/auditoria')) {
     if (!context.auditoriaAllowed) return denied()
     if (path === '/auditoria/relevamiento') return <AuditOverview />
     if (path === '/auditoria/importaciones') return <PersonalSurvey token={context.token} can={context.can} request={api} onError={context.onError} />
