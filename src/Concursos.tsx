@@ -3,6 +3,8 @@ import { ApiError, message } from './services/http'
 import {
   CONCURSOS_PAGE_SIZE,
   actualizarConcursoExtras,
+  generarReporteLlamados,
+  generarReporteLlamadosExcel,
   importarConcursos,
   listarConcursos,
   obtenerConcurso,
@@ -18,12 +20,14 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024
 
 type Tab = 'migracion' | 'edicion'
 type Filters = { reparticion: string; escalafon: string; apellidoNombre: string; q: string }
-type ExtraKey = 'categoriaVacante' | 'agrupamiento' | 'unidadOrganizacionOrigen' | 'categoriaSolicitada' | 'ganador' | 'cuilExtra' | 'numeroExpediente'
-type ExtrasForm = Record<ExtraKey, string>
+type ExtraKey = 'categoriaVacante' | 'agrupamiento' | 'unidadOrganizacionOrigen' | 'categoriaSolicitada' | 'ganador' | 'cuilExtra' | 'numeroExpediente' | 'numeroResolucion' | 'numeroActa'
+type ExtrasForm = Record<ExtraKey, string> & { fechaLlamadoConcurso: string; tieneLlamadoConcurso: boolean }
+type ErrorDetail = { field?: string; message: string }
 
 const emptyFilters: Filters = { reparticion: '', escalafon: '', apellidoNombre: '', q: '' }
 const emptyExtras: ExtrasForm = {
   categoriaVacante: '', agrupamiento: '', unidadOrganizacionOrigen: '', categoriaSolicitada: '', ganador: '', cuilExtra: '', numeroExpediente: '',
+  numeroResolucion: '', numeroActa: '', fechaLlamadoConcurso: '', tieneLlamadoConcurso: false,
 }
 const EXTRA_FIELDS: { key: ExtraKey; label: string; maxLength: number }[] = [
   { key: 'categoriaVacante', label: 'Categoría vacante', maxLength: 255 },
@@ -33,6 +37,8 @@ const EXTRA_FIELDS: { key: ExtraKey; label: string; maxLength: number }[] = [
   { key: 'ganador', label: 'Ganador', maxLength: 255 },
   { key: 'cuilExtra', label: 'CUIL adicional', maxLength: 20 },
   { key: 'numeroExpediente', label: 'Número de expediente', maxLength: 100 },
+  { key: 'numeroResolucion', label: 'N° de resolución', maxLength: 100 },
+  { key: 'numeroActa', label: 'N° de acta', maxLength: 100 },
 ]
 
 function tabFromLocation(): Tab {
@@ -97,14 +103,46 @@ function detailError(error: unknown) {
   return message(error)
 }
 
-function saveError(error: unknown) {
+function errorDetails(value: unknown): ErrorDetail[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap(item => {
+    if (!item || typeof item !== 'object') return []
+    const detail = item as { field?: unknown; message?: unknown }
+    const text = typeof detail.message === 'string' ? detail.message : ''
+    if (!text) return []
+    return [{ field: typeof detail.field === 'string' ? detail.field : undefined, message: text }]
+  })
+}
+
+function saveError(error: unknown): { message: string; details: ErrorDetail[] } {
   if (error instanceof ApiError) {
-    if (error.status === 403) return 'No tenés permiso para editar los datos extras.'
-    if (error.status === 400) return error.message || 'Los datos ingresados no son válidos.'
-    if (error.status === 404) return 'El concurso solicitado ya no existe.'
-    if (error.status === 500) return 'Ocurrió un error en el servidor al guardar los datos extras.'
+    if (error.status === 401) return { message: 'Tu sesión expiró. Volvé a iniciar sesión.', details: [] }
+    if (error.status === 403) return { message: 'No tenés permiso para editar datos extras.', details: [] }
+    if (error.status === 404) return { message: 'Concurso no encontrado.', details: [] }
+    const details = errorDetails(error.details)
+    if (error.status === 400) return { message: error.message || 'Los datos ingresados no son válidos.', details }
+    if (error.status === 500) return { message: 'Ocurrió un error en el servidor al guardar los datos extras.', details }
+    return { message: message(error), details }
   }
-  return message(error)
+  return { message: message(error), details: [] }
+}
+
+function reportError(error: unknown): { message: string; details: ErrorDetail[] } {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return { message: 'Tu sesión expiró. Volvé a iniciar sesión.', details: [] }
+    if (error.status === 403) return { message: 'No tenés permiso para generar el reporte', details: [] }
+    const details = errorDetails(error.details)
+    if (error.status === 400 || error.status === 500) {
+      return { message: error.message || 'No se pudo generar el reporte. Intentá nuevamente.', details }
+    }
+    return { message: message(error) || 'No se pudo generar el reporte. Intentá nuevamente.', details }
+  }
+  return { message: 'No se pudo generar el reporte. Intentá nuevamente.', details: [] }
+}
+
+function formatIsoDate(value?: string | null) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '')
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : show(value)
 }
 
 function extrasForm(extras?: ConcursoDatosExtras | null): ExtrasForm {
@@ -116,6 +154,10 @@ function extrasForm(extras?: ConcursoDatosExtras | null): ExtrasForm {
     ganador: extras?.ganador ?? '',
     cuilExtra: extras?.cuilExtra ?? '',
     numeroExpediente: extras?.numeroExpediente ?? '',
+    numeroResolucion: extras?.numeroResolucion ?? '',
+    numeroActa: extras?.numeroActa ?? '',
+    fechaLlamadoConcurso: extras?.fechaLlamadoConcurso ?? '',
+    tieneLlamadoConcurso: extras?.tieneLlamadoConcurso ?? false,
   }
 }
 
@@ -128,6 +170,10 @@ function extrasPayload(form: ExtrasForm): ConcursoExtrasUpdate {
     ganador: form.ganador.trim(),
     cuilExtra: form.cuilExtra.trim(),
     numeroExpediente: form.numeroExpediente.trim(),
+    numeroResolucion: form.numeroResolucion.trim(),
+    numeroActa: form.numeroActa.trim(),
+    fechaLlamadoConcurso: form.fechaLlamadoConcurso.trim(),
+    tieneLlamadoConcurso: form.tieneLlamadoConcurso,
   }
 }
 
@@ -259,6 +305,10 @@ function ConcursosList({ token, canEdit, request, onNotify }: {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [detailId, setDetailId] = useState<number | null>(null)
+  const [exportingPdf, setExportingPdf] = useState(false)
+  const [exportingExcel, setExportingExcel] = useState(false)
+  const [printError, setPrintError] = useState('')
+  const [printDetails, setPrintDetails] = useState<ErrorDetail[]>([])
 
   const load = useCallback(async (targetPage: number, nextFilters: Filters) => {
     setLoading(true); setError('')
@@ -298,7 +348,50 @@ function ConcursosList({ token, canEdit, request, onNotify }: {
 
   function saved(updated: Concurso) {
     setData(current => current ? { ...current, content: current.content.map(row => row.id === updated.id ? updated : row) } : current)
-    onNotify('Datos extras actualizados.')
+    onNotify('Datos guardados.')
+  }
+
+  async function exportPdf() {
+    setExportingPdf(true); setPrintError(''); setPrintDetails([])
+    try {
+      const blob = await generarReporteLlamados(token, draft)
+      const url = URL.createObjectURL(blob)
+      const opened = window.open(url, '_blank', 'noopener')
+      if (!opened) {
+        const link = document.createElement('a')
+        link.href = url
+        link.download = 'reporte-vacantes-llamado-concurso.pdf'
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } catch (exception) {
+      const parsed = reportError(exception)
+      setPrintError(parsed.message); setPrintDetails(parsed.details)
+    } finally {
+      setExportingPdf(false)
+    }
+  }
+
+  async function exportExcel() {
+    setExportingExcel(true); setPrintError(''); setPrintDetails([])
+    try {
+      const blob = await generarReporteLlamadosExcel(token, draft)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'reporte-vacantes-llamado-concurso.xlsx'
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+    } catch (exception) {
+      const parsed = reportError(exception)
+      setPrintError(parsed.message); setPrintDetails(parsed.details)
+    } finally {
+      setExportingExcel(false)
+    }
   }
 
   return <div className="stack">
@@ -311,15 +404,19 @@ function ConcursosList({ token, canEdit, request, onNotify }: {
         <div className="history-actions">
           <button className="primary" disabled={loading}>{loading ? <><span className="spinner" />Buscando…</> : 'Buscar'}</button>
           <button className="secondary" type="button" disabled={loading} onClick={clear}>Limpiar filtros</button>
+          <button className="secondary" type="button" disabled={exportingPdf || exportingExcel} onClick={() => void exportPdf()}>{exportingPdf ? <><span className="spinner" />Generando…</> : 'Exportar PDF'}</button>
+          <button className="secondary" type="button" disabled={exportingPdf || exportingExcel} onClick={() => void exportExcel()}>{exportingExcel ? <><span className="spinner" />Generando…</> : 'Exportar Excel'}</button>
         </div>
       </form>
+      {printError && <div className="alert error"><span>{printError}</span></div>}
+      {printDetails.length > 0 && <div className="row-error-list"><p>Detalles</p><ul>{printDetails.map((item, index) => <li key={`${item.field ?? 'general'}-${index}`}><strong>{item.field ?? 'general'}:</strong> {item.message}</li>)}</ul></div>}
     </section>
     <section className="card table-card">
       <div className="card-heading"><div><h2>Concursos</h2><p>{data ? `${data.totalElements} registros encontrados.` : 'Consulte los concursos importados.'}</p></div>{!canEdit && <span className="muted">Modo consulta</span>}</div>
       {error && <div className="alert error"><span>{error}</span></div>}
       {loading && !data && <p className="empty">Cargando concursos…</p>}
       {!loading && data && (data.content.length
-        ? <div className="scroll-table"><table><thead><tr><th>Repartición</th><th>Escalafón</th><th>Categoría</th><th>Apellido y nombre</th><th>DNI</th><th>Estado</th><th>Vacante</th><th>Acciones</th></tr></thead><tbody>{data.content.map(row => <tr key={row.id}>
+        ? <div className="scroll-table"><table><thead><tr><th>Repartición</th><th>Escalafón</th><th>Categoría</th><th>Apellido y nombre</th><th>DNI</th><th>Estado</th><th>Vacante</th><th>Llamado</th><th>Acciones</th></tr></thead><tbody>{data.content.map(row => <tr key={row.id}>
           <td>{show(row.reparticionNombre)}{row.reparticionNombre && row.reparticionCodigo ? <span className="muted"> · {row.reparticionCodigo}</span> : null}{!row.reparticionNombre && row.reparticionCodigo ? row.reparticionCodigo : null}</td>
           <td>{show(row.escalafon)}</td>
           <td>{show(row.categoria)}</td>
@@ -327,7 +424,8 @@ function ConcursosList({ token, canEdit, request, onNotify }: {
           <td>{show(row.dni)}</td>
           <td>{show(row.estado)}</td>
           <td>{row.esVacante ? 'Sí' : 'No'}</td>
-          <td><button className="link-button" onClick={() => setDetailId(row.id)}>Ver detalle</button></td>
+          <td>{row.datosExtras?.tieneLlamadoConcurso ? 'Sí' : 'No'}</td>
+          <td><div className="row-actions"><button className="link-button" onClick={() => setDetailId(row.id)}>Ver detalle</button></div></td>
         </tr>)}</tbody></table></div>
         : <p className="empty">No hay concursos para los filtros seleccionados.</p>)}
       {!loading && !data && !error && <p className="empty">No hay información disponible.</p>}
@@ -360,9 +458,10 @@ function ConcursoDetail({ token, id, canEdit, request, onClose, onSaved }: {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [details, setDetails] = useState<ErrorDetail[]>([])
 
   const load = useCallback(async () => {
-    setLoading(true); setError('')
+    setLoading(true); setError(''); setDetails([])
     try {
       const value = await obtenerConcurso(token, id, request)
       setDetail(value)
@@ -381,17 +480,17 @@ function ConcursoDetail({ token, id, canEdit, request, onClose, onSaved }: {
     if (!detail || !canEdit) return
     const validation = extrasValidation(form)
     if (validation) {
-      setError(validation)
+      setError(validation); setDetails([])
       return
     }
-    setSaving(true); setError('')
+    setSaving(true); setError(''); setDetails([])
     try {
       const updated = await actualizarConcursoExtras(token, detail.id, extrasPayload(form), request)
-      setDetail(updated)
-      setForm(extrasForm(updated.datosExtras))
       onSaved(updated)
+      onClose()
     } catch (exception) {
-      setError(saveError(exception))
+      const parsed = saveError(exception)
+      setError(parsed.message); setDetails(parsed.details)
     } finally {
       setSaving(false)
     }
@@ -441,6 +540,7 @@ function ConcursoDetail({ token, id, canEdit, request, onClose, onSaved }: {
         <button className="close" type="button" onClick={onClose} aria-label="Cerrar detalle">×</button>
       </div>
       {error && <div className="alert error"><span>{error}</span></div>}
+      {details.length > 0 && <div className="row-error-list"><p>Detalles de validación</p><ul>{details.map((item, index) => <li key={`${item.field ?? 'general'}-${index}`}><strong>{item.field ?? 'general'}:</strong> {item.message}</li>)}</ul></div>}
       {loading
         ? <p className="empty">Cargando detalle…</p>
         : detail && <>
@@ -456,6 +556,12 @@ function ConcursoDetail({ token, id, canEdit, request, onClose, onSaved }: {
                 {EXTRA_FIELDS.map(field => canEdit
                   ? <label key={field.key}>{field.label}<input value={form[field.key]} maxLength={field.maxLength} onChange={event => setForm(current => ({ ...current, [field.key]: event.target.value }))} /></label>
                   : <div className="detail-field" key={field.key}><span>{field.label}</span><strong>{show(form[field.key])}</strong></div>)}
+                {canEdit
+                  ? <label>Fecha de llamado a concurso<input type="date" value={form.fechaLlamadoConcurso} onChange={event => setForm(current => ({ ...current, fechaLlamadoConcurso: event.target.value }))} /></label>
+                  : <div className="detail-field"><span>Fecha de llamado a concurso</span><strong>{formatIsoDate(form.fechaLlamadoConcurso)}</strong></div>}
+                {canEdit
+                  ? <label className="check-label">Tiene llamado a concurso<input type="checkbox" checked={form.tieneLlamadoConcurso} onChange={event => setForm(current => ({ ...current, tieneLlamadoConcurso: event.target.checked }))} /></label>
+                  : <div className="detail-field"><span>Tiene llamado a concurso</span><strong>{form.tieneLlamadoConcurso ? 'Sí' : 'No'}</strong></div>}
               </div>
               {detail.datosExtras?.actualizadoEn && <p className="muted">Última actualización de datos extras: {formatDateTime(detail.datosExtras.actualizadoEn)}</p>}
             </div>

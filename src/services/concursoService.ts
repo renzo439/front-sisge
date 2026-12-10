@@ -1,4 +1,4 @@
-import { api } from './http'
+import { ApiError, api, apiUrl } from './http'
 
 export type Request = <T>(token: string, path: string, init?: RequestInit) => Promise<T>
 
@@ -13,6 +13,10 @@ export type ConcursoDatosExtras = {
   ganador: string | null
   cuilExtra: string | null
   numeroExpediente: string | null
+  numeroResolucion: string | null
+  numeroActa: string | null
+  fechaLlamadoConcurso: string | null
+  tieneLlamadoConcurso: boolean
   actualizadoEn: string | null
 }
 
@@ -74,6 +78,10 @@ export type ConcursoExtrasUpdate = {
   ganador?: string
   cuilExtra?: string
   numeroExpediente?: string
+  numeroResolucion?: string
+  numeroActa?: string
+  fechaLlamadoConcurso?: string
+  tieneLlamadoConcurso?: boolean
 }
 
 export type ConcursoFilters = {
@@ -124,3 +132,61 @@ export async function actualizarConcursoExtras(token: string, id: number, payloa
     body: JSON.stringify(payload),
   })
 }
+
+function reporteLlamadosParams(filters: ConcursoFilters) {
+  const params = new URLSearchParams()
+  if (filters.reparticion?.trim()) params.set('reparticion', filters.reparticion.trim())
+  if (filters.escalafon?.trim()) params.set('escalafon', filters.escalafon.trim())
+  if (filters.apellidoNombre?.trim()) params.set('apellidoNombre', filters.apellidoNombre.trim())
+  if (filters.q?.trim()) params.set('q', filters.q.trim())
+  return params
+}
+
+/** Ruta del reporte PDF con los filtros cargados (omite los vacíos). */
+export function reporteLlamadosPath(filters: ConcursoFilters) {
+  const query = reporteLlamadosParams(filters).toString()
+  return `/api/v1/concursos/reporte/llamados${query ? `?${query}` : ''}`
+}
+
+/** Ruta del reporte Excel con los filtros cargados (omite los vacíos). */
+export function reporteLlamadosExcelPath(filters: ConcursoFilters) {
+  const query = reporteLlamadosParams(filters).toString()
+  return `/api/v1/concursos/reporte/llamados/excel${query ? `?${query}` : ''}`
+}
+
+async function descargarReporte(token: string, path: string): Promise<Blob> {
+  let response: Response
+  try {
+    response = await fetch(`${apiUrl}${path}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+  } catch {
+    throw new ApiError('No se pudo generar el reporte. Intentá nuevamente.', 0)
+  }
+  if (!response.ok) {
+    if (response.status === 401) window.dispatchEvent(new Event('sisge-session-invalid'))
+    const data = await response.json().catch(() => ({}))
+    const body = data as { message?: unknown; details?: unknown }
+    const text = typeof body.message === 'string' && body.message.trim()
+      ? body.message
+      : response.status === 403
+        ? 'No tenés permiso para generar el reporte'
+        : 'No se pudo generar el reporte. Intentá nuevamente.'
+    throw new ApiError(text, response.status, body.details)
+  }
+  return response.blob()
+}
+
+/**
+ * Descarga el PDF de "Reporte de vacantes y llamados a concurso". Se usa fetch directo
+ * (en lugar del helper JSON) porque la respuesta es binaria y necesita el header Bearer.
+ */
+export async function generarReporteLlamados(token: string, filters: ConcursoFilters): Promise<Blob> {
+  return descargarReporte(token, reporteLlamadosPath(filters))
+}
+
+/** Descarga el Excel de "Reporte de vacantes y llamados a concurso". */
+export async function generarReporteLlamadosExcel(token: string, filters: ConcursoFilters): Promise<Blob> {
+  return descargarReporte(token, reporteLlamadosExcelPath(filters))
+}
+

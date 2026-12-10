@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Concursos from './Concursos'
 import { ApiError } from './services/http'
@@ -16,6 +16,7 @@ const concurso = {
   datosExtras: {
     categoriaVacante: 'Categoría B', agrupamiento: 'Agrupamiento 1', unidadOrganizacionOrigen: 'UDEO 1',
     categoriaSolicitada: 'Categoría C', ganador: 'Ganador 1', cuilExtra: '20-12345678-9', numeroExpediente: 'EX-1',
+    numeroResolucion: 'RES-1', numeroActa: 'ACTA-1', fechaLlamadoConcurso: '2026-03-15', tieneLlamadoConcurso: true,
     actualizadoEn: '2026-01-02T10:00:00Z',
   },
 }
@@ -25,6 +26,8 @@ const summary = {
   omitidos: 1, errores: [{ fila: 4, motivo: 'Clave duplicada' }],
 }
 const allPermissions = ['CONCURSOS_VER', 'CONCURSOS_IMPORTAR', 'CONCURSOS_EDITAR']
+const originalCreateObjectURL = URL.createObjectURL
+const originalRevokeObjectURL = URL.revokeObjectURL
 
 function renderModule(request: Request, permissions: string[] = allPermissions, path = '/concursos') {
   window.history.replaceState({}, '', path)
@@ -42,7 +45,11 @@ describe('Concursos', () => {
   afterEach(() => {
     cleanup()
     window.history.replaceState({}, '', '/')
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     vi.clearAllMocks()
+    URL.createObjectURL = originalCreateObjectURL
+    URL.revokeObjectURL = originalRevokeObjectURL
   })
 
   it('persiste la pestaña activa en la URL y abre Edición', async () => {
@@ -205,5 +212,173 @@ describe('Concursos', () => {
     expect(await screen.findByText('Detalle del concurso')).toBeTruthy()
     expect(screen.queryByText('Guardar datos extras')).toBeNull()
     expect(screen.getByText(/No tenés permiso para editar los datos extras/)).toBeTruthy()
+  })
+
+  it('indica en el listado si la vacante tiene llamado a concurso', async () => {
+    const request = vi.fn(async () => page) as unknown as Request
+    renderModule(request, allPermissions, '/concursos?tab=edicion')
+    const name = await screen.findByText('Pérez, Ana')
+    const row = name.closest('tr')
+    expect(row).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: 'Llamado' })).toBeTruthy()
+    expect(within(row!).getAllByText('Sí')).toHaveLength(2)
+  })
+
+  it('muestra solo la acción Ver detalle en la grilla', async () => {
+    const request = vi.fn(async () => page) as unknown as Request
+    renderModule(request, ['CONCURSOS_VER'], '/concursos?tab=edicion')
+    await screen.findByText('Pérez, Ana')
+    expect(screen.getByRole('button', { name: 'Ver detalle' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Datos extras' })).toBeNull()
+  })
+
+  it('genera el reporte PDF con los filtros actuales del formulario', async () => {
+    const request = vi.fn(async () => page) as unknown as Request
+    const fetchMock = vi.fn<(url: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(async () => new Response(new Blob(['pdf'], { type: 'application/pdf' }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const open = vi.spyOn(window, 'open').mockReturnValue({} as Window)
+    const create = vi.fn(() => 'blob:reporte')
+    const revoke = vi.fn()
+    URL.createObjectURL = create as unknown as typeof URL.createObjectURL
+    URL.revokeObjectURL = revoke as unknown as typeof URL.revokeObjectURL
+
+    renderModule(request, allPermissions, '/concursos?tab=edicion')
+    await screen.findByText('Pérez, Ana')
+    fireEvent.change(screen.getByLabelText('Repartición'), { target: { value: 'Hospital Central' } })
+    fireEvent.change(screen.getByLabelText('Escalafón'), { target: { value: 'Profesional' } })
+    fireEvent.click(screen.getByText('Exportar PDF'))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(String(url)).toContain('/api/v1/concursos/reporte/llamados?reparticion=Hospital+Central&escalafon=Profesional')
+    expect(init).toMatchObject({ headers: { Authorization: 'Bearer token' } })
+    expect(create).toHaveBeenCalled()
+    expect(open).toHaveBeenCalledWith('blob:reporte', '_blank', 'noopener')
+  })
+
+  it('exporta Excel con los filtros actuales y fuerza descarga', async () => {
+    const request = vi.fn(async () => page) as unknown as Request
+    const fetchMock = vi.fn<(url: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(async () => new Response(new Blob(['xlsx'], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const open = vi.spyOn(window, 'open').mockReturnValue({} as Window)
+    const create = vi.fn(() => 'blob:excel')
+    const revoke = vi.fn()
+    URL.createObjectURL = create as unknown as typeof URL.createObjectURL
+    URL.revokeObjectURL = revoke as unknown as typeof URL.revokeObjectURL
+    const click = vi.fn()
+    const originalCreateElement = document.createElement.bind(document)
+    vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+      const el = originalCreateElement(tagName)
+      if (tagName.toLowerCase() === 'a') (el as HTMLAnchorElement).click = click as unknown as () => void
+      return el
+    })
+
+    renderModule(request, allPermissions, '/concursos?tab=edicion')
+    await screen.findByText('Pérez, Ana')
+    fireEvent.change(screen.getByLabelText('Apellido y nombre'), { target: { value: 'Pérez' } })
+    fireEvent.click(screen.getByText('Exportar Excel'))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/api/v1/concursos/reporte/llamados/excel?apellidoNombre=P%C3%A9rez')
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ headers: { Authorization: 'Bearer token' } })
+    expect(open).not.toHaveBeenCalled()
+    expect(click).toHaveBeenCalled()
+    expect(revoke).toHaveBeenCalledWith('blob:excel')
+  })
+
+  it('no envía filtros vacíos al generar el reporte', async () => {
+    const request = vi.fn(async () => page) as unknown as Request
+    const fetchMock = vi.fn<(url: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(async () => new Response(new Blob(['pdf']), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(window, 'open').mockReturnValue({} as Window)
+    URL.createObjectURL = vi.fn(() => 'blob:reporte') as unknown as typeof URL.createObjectURL
+    URL.revokeObjectURL = vi.fn() as unknown as typeof URL.revokeObjectURL
+
+    renderModule(request, allPermissions, '/concursos?tab=edicion')
+    await screen.findByText('Pérez, Ana')
+    fireEvent.click(screen.getByText('Exportar PDF'))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/v1\/concursos\/reporte\/llamados$/)
+  })
+
+  it('muestra el mensaje de 403 al generar el reporte', async () => {
+    const request = vi.fn(async () => page) as unknown as Request
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ timestamp: '2026-01-01T00:00:00Z', status: 403, message: 'Forbidden', details: [] }), { status: 403, headers: { 'Content-Type': 'application/json' } })))
+    renderModule(request, allPermissions, '/concursos?tab=edicion')
+    await screen.findByText('Pérez, Ana')
+    fireEvent.click(screen.getByText('Exportar PDF'))
+
+    expect(await screen.findByText('No tenés permiso para generar el reporte')).toBeTruthy()
+  })
+
+  it('muestra un mensaje de red cuando no se puede generar el reporte', async () => {
+    const request = vi.fn(async () => page) as unknown as Request
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    renderModule(request, allPermissions, '/concursos?tab=edicion')
+    await screen.findByText('Pérez, Ana')
+    fireEvent.click(screen.getByText('Exportar PDF'))
+
+    expect(await screen.findByText('No se pudo generar el reporte. Intentá nuevamente.')).toBeTruthy()
+  })
+
+  it('precarga y guarda resolución, acta, fecha y llamado a concurso', async () => {
+    const updated = {
+      ...concurso,
+      datosExtras: {
+        ...concurso.datosExtras,
+        numeroResolucion: 'RES-2026-045', numeroActa: '', fechaLlamadoConcurso: '2026-04-01', tieneLlamadoConcurso: true,
+      },
+    }
+    const request = vi.fn(async (_token: string, path: string) => {
+      if (path === '/api/v1/concursos/1') return concurso
+      if (path.endsWith('/datos-extras')) return updated
+      return page
+    }) as unknown as Request
+    renderModule(request, allPermissions, '/concursos?tab=edicion')
+    await screen.findByText('Pérez, Ana')
+    fireEvent.click(screen.getByText('Ver detalle'))
+    await screen.findByText('Detalle del concurso')
+
+    expect((screen.getByLabelText('N° de resolución') as HTMLInputElement).value).toBe('RES-1')
+    expect((screen.getByLabelText('N° de acta') as HTMLInputElement).value).toBe('ACTA-1')
+    expect((screen.getByLabelText('Fecha de llamado a concurso') as HTMLInputElement).value).toBe('2026-03-15')
+    expect((screen.getByLabelText('Tiene llamado a concurso') as HTMLInputElement).checked).toBe(true)
+
+    fireEvent.change(screen.getByLabelText('N° de resolución'), { target: { value: 'RES-2026-045' } })
+    fireEvent.change(screen.getByLabelText('N° de acta'), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText('Fecha de llamado a concurso'), { target: { value: '2026-04-01' } })
+    fireEvent.click(screen.getByText('Guardar datos extras'))
+
+    await waitFor(() => expect(vi.mocked(request).mock.calls.some(([, path]) => path.endsWith('/datos-extras'))).toBe(true))
+    const call = vi.mocked(request).mock.calls.find(([, path]) => path.endsWith('/datos-extras'))
+    const body = JSON.parse(String(call?.[2]?.body))
+    expect(body.numeroResolucion).toBe('RES-2026-045')
+    expect(body.numeroActa).toBe('')
+    expect(body.fechaLlamadoConcurso).toBe('2026-04-01')
+    expect(body.tieneLlamadoConcurso).toBe(true)
+
+    await waitFor(() => expect(screen.queryByText('Detalle del concurso')).toBeNull())
+    expect(await screen.findByText('Datos guardados.')).toBeTruthy()
+  })
+
+  it('mantiene el modal abierto y muestra los detalles cuando el backend rechaza la fecha', async () => {
+    const request = vi.fn(async (_token: string, path: string) => {
+      if (path === '/api/v1/concursos/1') return concurso
+      if (path.endsWith('/datos-extras')) {
+        throw new ApiError('Validation failed', 400, [{ field: 'fechaLlamadoConcurso', message: 'must use format yyyy-MM-dd' }])
+      }
+      return page
+    }) as unknown as Request
+    renderModule(request, allPermissions, '/concursos?tab=edicion')
+    await screen.findByText('Pérez, Ana')
+    fireEvent.click(screen.getByText('Ver detalle'))
+    await screen.findByText('Detalle del concurso')
+    fireEvent.change(screen.getByLabelText('Fecha de llamado a concurso'), { target: { value: '2026-04-01' } })
+    fireEvent.click(screen.getByText('Guardar datos extras'))
+
+    expect(await screen.findByText('Validation failed')).toBeTruthy()
+    expect(screen.getByText('must use format yyyy-MM-dd')).toBeTruthy()
+    expect(screen.getByText('Detalle del concurso')).toBeTruthy()
   })
 })
