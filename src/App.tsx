@@ -521,7 +521,7 @@ function Login({ onAuthenticated }: { onAuthenticated: (token: string) => void }
   }
 
   return <main className="login-page"><form className="login-card" onSubmit={submit}>
-    <div className="brand login-brand"><span className="brand-mark">S</span><div><strong>SISGE</strong><small>Gestión de reemplazantes</small></div></div>
+    <div className="brand login-brand"><span className="brand-mark">S</span><div><strong>SISGE</strong><small>Subdirección</small></div></div>
     <h1>Bienvenido</h1><p>Ingrese sus credenciales para continuar.</p>
     {error && <div className="alert error">{error}</div>}
     <label>Email o usuario<input type="text" value={email} onChange={(event) => setEmail(event.target.value)} required autoComplete="username" placeholder="Email o usuario" /></label>

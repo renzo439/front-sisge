@@ -12,9 +12,7 @@ ENV https_proxy=$HTTPS_PROXY
 
 COPY package*.json ./
 
-RUN npm ci --include=dev && \
-    ls -l node_modules/.bin/tsc && \
-    node_modules/.bin/tsc --version
+RUN npm ci
 
 COPY . .
 
