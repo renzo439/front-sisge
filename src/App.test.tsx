@@ -25,12 +25,13 @@ describe('App', () => {
   afterEach(() => {
     cleanup()
     localStorage.clear()
+    sessionStorage.clear()
     window.history.replaceState({}, '', '/')
     vi.clearAllMocks()
   })
 
   it('conserva el archivo seleccionado al refrescar permisos por focus', async () => {
-    localStorage.setItem('sisge-token', 'token')
+    sessionStorage.setItem('sisge-token', 'token')
     window.history.replaceState({}, '', '/reemplazos/migrar-historico')
     render(<App />)
     await screen.findByText('Migrar histórico consolidado')
@@ -45,7 +46,7 @@ describe('App', () => {
   })
 
   it('muestra el acceso a Concursos con el permiso CONCURSOS_VER', async () => {
-    localStorage.setItem('sisge-token', 'token')
+    sessionStorage.setItem('sisge-token', 'token')
     vi.mocked(getMe).mockResolvedValueOnce({ ...me, globalPermissions: ['CONCURSOS_VER'] })
     window.history.replaceState({}, '', '/concursos')
     render(<App />)
@@ -54,10 +55,35 @@ describe('App', () => {
   })
 
   it('oculta el acceso a Concursos sin el permiso CONCURSOS_VER', async () => {
-    localStorage.setItem('sisge-token', 'token')
+    sessionStorage.setItem('sisge-token', 'token')
     window.history.replaceState({}, '', '/concursos')
     render(<App />)
     await screen.findAllByText('Reemplazos')
     expect(screen.queryByRole('button', { name: /Concursos/ })).toBeNull()
+  })
+
+  it('muestra Concursos cuando el permiso viene de la organización', async () => {
+    sessionStorage.setItem('sisge-token', 'token')
+    vi.mocked(getMe).mockResolvedValueOnce({
+      ...me,
+      global: false,
+      permissions: ['CONCURSOS_EDITAR', 'CONCURSOS_IMPORTAR', 'CONCURSOS_VER'],
+      organizacionId: 1,
+      organizacion: { id: 1, nombre: 'MINISTERIO DE SALUD', udeo: 'R 1' },
+      organizaciones: [{ id: 1, nombre: 'MINISTERIO DE SALUD', udeo: 'R 1' }],
+      globalPermissions: [],
+      organizationPermissions: { '1': ['CONCURSOS_EDITAR', 'CONCURSOS_IMPORTAR', 'CONCURSOS_VER'] },
+    })
+    window.history.replaceState({}, '', '/concursos')
+    render(<App />)
+    expect(await screen.findByRole('button', { name: /Concursos/ })).toBeTruthy()
+  })
+
+  it('descarta el token persistido en localStorage y pide credenciales', async () => {
+    localStorage.setItem('sisge-token', 'token-viejo')
+    render(<App />)
+    expect(await screen.findByText('Bienvenido')).toBeTruthy()
+    expect(localStorage.getItem('sisge-token')).toBeNull()
+    expect(vi.mocked(getMe)).not.toHaveBeenCalled()
   })
 })

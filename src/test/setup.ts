@@ -1,10 +1,10 @@
-// Node 22+ defines a global `localStorage` that is undefined unless the process
-// runs with --localstorage-file. Vitest's jsdom environment does not override that
-// own property, so tests using Web Storage would fail. Provide a minimal in-memory
-// implementation for the test suite.
-if (!globalThis.localStorage) {
+// Node 22+ defines global `localStorage`/`sessionStorage` that are undefined unless
+// the process runs with --localstorage-file. Vitest's jsdom environment does not
+// override those own properties, so tests using Web Storage would fail. Provide a
+// minimal in-memory implementation for the test suite.
+function createStorage(): Storage {
   const store = new Map<string, string>()
-  const storage: Storage = {
+  return {
     get length() {
       return store.size
     },
@@ -18,5 +18,10 @@ if (!globalThis.localStorage) {
       store.set(String(key), String(value))
     },
   }
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage })
+}
+
+for (const name of ['localStorage', 'sessionStorage'] as const) {
+  if (!globalThis[name]) {
+    Object.defineProperty(globalThis, name, { configurable: true, value: createStorage() })
+  }
 }

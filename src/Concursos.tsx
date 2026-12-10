@@ -169,10 +169,10 @@ export default function Concursos({ token, can, request }: {
     {tab === 'migracion'
       ? can('CONCURSOS_IMPORTAR')
         ? <ConcursosImport token={token} request={request} onImported={() => setListVersion(version => version + 1)} onNotify={setToast} />
-        : <PermissionCard title="Sin permiso para importar" text="Se requiere el permiso global CONCURSOS_IMPORTAR para importar el Excel de concursos." />
+        : <PermissionCard title="Sin permiso para importar" text="Se requiere el permiso CONCURSOS_IMPORTAR para importar el Excel de concursos." />
       : can('CONCURSOS_VER')
         ? <ConcursosList key={listVersion} token={token} canEdit={can('CONCURSOS_EDITAR')} request={request} onNotify={setToast} />
-        : <PermissionCard title="Sin permiso para consultar concursos" text="Se requiere el permiso global CONCURSOS_VER para acceder a la edición de concursos." />}
+        : <PermissionCard title="Sin permiso para consultar concursos" text="Se requiere el permiso CONCURSOS_VER para acceder a la edición de concursos." />}
     {toast && <div className="toast" role="status">{toast}</div>}
   </div>
 }

@@ -76,12 +76,22 @@ function AccessDenied({ message = 'No tenés permiso para acceder a este módulo
   return <section className="card pending-feature"><h2>Acceso denegado</h2><p>{message}</p></section>
 }
 
+const TOKEN_STORAGE_KEY = 'sisge-token'
+
+// La sesión vive solo en sessionStorage: al cerrar la ventana/pestaña se descarta
+// y el usuario debe volver a ingresar sus credenciales.
+function getStoredToken() {
+  localStorage.removeItem(TOKEN_STORAGE_KEY)
+  return sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? ''
+}
+
 function App() {
-  const [token, setToken] = useState(() => localStorage.getItem('sisge-token') ?? '')
+  const [token, setToken] = useState(getStoredToken)
   const [error, setError] = useState('')
 
   function signOut() {
-    localStorage.removeItem('sisge-token')
+    sessionStorage.removeItem(TOKEN_STORAGE_KEY)
+    localStorage.removeItem(TOKEN_STORAGE_KEY)
     setToken('')
   }
 
@@ -180,7 +190,6 @@ function Application({ token, onSignOut, error, onError }: { token: string; onSi
     <Sidebar path={path} collapsed={collapsed} onToggle={() => setCollapsed(value => !value)} onNavigate={navigate} onSignOut={onSignOut} replacementsAllowed={effectiveReplacementsAllowed} dashboardAllowed={dashboardAllowed} personalAllowed={personalAllowed} auditoriaAllowed={auditoriaAllowed} administracionAllowed={administracionAllowed} configuracionAllowed={configuracionAllowed} can={can} />
     <section className="app-main">
       <header className="top-header"><button className="menu-toggle" onClick={() => setCollapsed(value => !value)} aria-label="Contraer navegación">=</button><div className="header-spacer" />
-        <div className="organization-switcher">Organización{me?.global ? <select value={activeOrganizationId} onChange={event => { setSelectedOrgId(event.target.value); localStorage.setItem('sisge-selected-org', event.target.value) }} disabled={(me.organizaciones?.length ?? 0) === 0}><option value="">Seleccionar organización</option>{(me.organizaciones ?? []).map(item => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select> : <span className="org-badge">{me?.organizacion?.nombre ?? 'Sin organización'}</span>}</div>
         <div className="user-menu"><span className="user-avatar">{user.slice(0, 1).toUpperCase()}</span><div><strong>{user}</strong><small>{me?.rolGlobal ?? 'Usuario'}</small></div><button className="link-button" onClick={onSignOut}>Salir</button></div>
       </header>
       <div className="page-content"><Breadcrumb path={path} /><PageHeader path={path} />{error && <div className="alert error"><span>{error}</span><button onClick={() => onError('')}>×</button></div>}{content}</div>
@@ -504,7 +513,7 @@ function Login({ onAuthenticated }: { onAuthenticated: (token: string) => void }
     setLoading(true); setError('')
     try {
       const data = await login(email, password)
-      localStorage.setItem('sisge-token', data.accessToken)
+      sessionStorage.setItem(TOKEN_STORAGE_KEY, data.accessToken)
       onAuthenticated(data.accessToken)
     } catch (exception) {
       setError(message(exception))

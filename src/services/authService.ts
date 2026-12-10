@@ -41,7 +41,7 @@ export async function login(email: string, password: string): Promise<LoginRespo
 }
 
 export async function getMe(token: string): Promise<Me> {
-  const data = await api<Me>(token, '/api/v1/auth/me')
+  const data = await api<Me>(token, '/api/v1/auth/me', { cache: 'no-store' })
   const organizaciones = Array.isArray(data.organizaciones) ? data.organizaciones.map(asOrganization).filter((o): o is OrganizationSummary => Boolean(o)) : []
   const organizacion = asOrganization(data.organizacion)
   return {

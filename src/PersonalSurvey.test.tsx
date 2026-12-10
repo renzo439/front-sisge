@@ -16,7 +16,7 @@ function renderModule(request: Request, importId?: string, permissions = ['PERSO
 }
 
 describe('PersonalSurvey', () => {
-  afterEach(() => { cleanup(); localStorage.clear() })
+  afterEach(() => { cleanup(); localStorage.clear(); sessionStorage.clear() })
 
   it('carga un Excel y abre el detalle creado', async () => {
     const request = vi.fn(async (_token: string, path: string) => path === '/api/v1/organizaciones' ? organizations : detail) as unknown as Request
