@@ -18,6 +18,9 @@ type CreatedUser = {
   id: number; nombre: string; apellido: string; username: string; email: string; organizacionId: number
   organizacionNombre: string; rol: string; password: string
 }
+type PasswordReset = { usuarioId: number; username: string; email: string; password: string }
+type PasswordTarget = { usuarioId: number; nombre: string; apellido: string; username?: string | null; email: string }
+type PasswordErrorDetail = { field?: string; message: string }
 
 export type RoleChange = { rol: string }
 export type GlobalRoleChange = { rol: string | null }
@@ -31,6 +34,24 @@ type UserForm = { nombre: string; apellido: string; username: string; email: str
 const emptyForm: UserForm = { nombre: '', apellido: '', username: '', email: '', rol: '', manualPassword: false, password: '', showPassword: false }
 
 function errorText(error: unknown) { return message(error) }
+function passwordError(error: unknown): { message: string; details: PasswordErrorDetail[] } {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return { message: 'Tu sesión expiró. Volvé a iniciar sesión.', details: [] }
+    if (error.status === 403) return { message: 'No tienes permiso para cambiar contraseñas', details: [] }
+    if (error.status === 404) return { message: 'Usuario no encontrado', details: [] }
+    const details = Array.isArray(error.details)
+      ? error.details.flatMap(item => {
+        if (!item || typeof item !== 'object') return []
+        const detail = item as { field?: unknown; message?: unknown }
+        const text = typeof detail.message === 'string' ? detail.message : ''
+        if (!text) return []
+        return [{ field: typeof detail.field === 'string' ? detail.field : undefined, message: text }]
+      })
+      : []
+    return { message: error.message || 'No fue posible cambiar la contraseña', details }
+  }
+  return { message: errorText(error), details: [] }
+}
 function fullName(user: { nombre: string; apellido: string }) { return `${user.apellido}, ${user.nombre}` }
 function isAdminRole(role: string | null) { return Boolean(role && role.toUpperCase().includes('ADMIN')) }
 async function copyText(value: string) { try { await navigator.clipboard.writeText(value) } catch { /* ignore */ } }
@@ -89,6 +110,7 @@ function OrganizationUsers({ token, request, organizations, roles, canManage, on
   const [form, setForm] = useState<UserForm>(emptyForm)
   const [created, setCreated] = useState<CreatedUser | null>(null)
   const [editing, setEditing] = useState<MembershipUser | null>(null)
+  const [changingPassword, setChangingPassword] = useState<MembershipUser | null>(null)
   const [savingRole, setSavingRole] = useState(false)
   const [toast, setToast] = useState('')
   const [copied, setCopied] = useState(false)
@@ -168,9 +190,10 @@ function OrganizationUsers({ token, request, organizations, roles, canManage, on
     <section className="card table-card"><div className="card-heading"><div><h2>Usuarios de la organización</h2><p>Consulte los usuarios asignados y edite su rol de membresía.</p></div><button className="secondary" disabled={loading || !organizationId} onClick={() => void load()}>{loading ? <><span className="spinner" />Cargando…</> : 'Recargar'}</button></div>
       {loading && !users && <p className="empty">Cargando usuarios…</p>}
       {!organizationId && <p className="empty">Seleccione una organización para ver sus usuarios.</p>}
-      {organizationId && users && (users.length ? <div className="scroll-table"><table><thead><tr><th>Nombre</th><th>Usuario</th><th>Email</th><th>Estado</th><th>Rol</th><th>Acciones</th></tr></thead><tbody>{users.map(user => <tr key={user.usuarioId}><td>{fullName(user)}</td><td>{user.username || '—'}</td><td>{user.email}</td><td>{user.estado}</td><td>{user.rol}</td><td>{canManage && <button className="link-button" onClick={() => setEditing(user)}>Editar rol</button>}</td></tr>)}</tbody></table></div> : <p className="empty">La organización no tiene usuarios asignados.</p>)}
+      {organizationId && users && (users.length ? <div className="scroll-table"><table><thead><tr><th>Nombre</th><th>Usuario</th><th>Email</th><th>Estado</th><th>Rol</th><th>Acciones</th></tr></thead><tbody>{users.map(user => <tr key={user.usuarioId}><td>{fullName(user)}</td><td>{user.username || '—'}</td><td>{user.email}</td><td>{user.estado}</td><td>{user.rol}</td><td>{canManage && <div className="row-actions"><button className="link-button" onClick={() => setEditing(user)}>Editar rol</button><button className="link-button" onClick={() => setChangingPassword(user)}>Cambiar contraseña</button></div>}</td></tr>)}</tbody></table></div> : <p className="empty">La organización no tiene usuarios asignados.</p>)}
     </section>
     {editing && <MembershipRoleDialog user={editing} roles={roles} saving={savingRole} onCancel={() => setEditing(null)} onSave={(role) => void saveRole(editing, role)} />}
+    {canManage && changingPassword && <ChangePasswordDialog user={changingPassword} token={token} request={request} onClose={() => setChangingPassword(null)} />}
     {toast && <div className="toast" role="status">{toast}</div>}
   </div>
 }
@@ -197,6 +220,7 @@ function GlobalUsers({ token, request, roles, onError }: {
   const [loading, setLoading] = useState(false)
   const [drafts, setDrafts] = useState<Record<number, string>>({})
   const [pending, setPending] = useState<{ user: GlobalUser; role: string } | null>(null)
+  const [changingPassword, setChangingPassword] = useState<GlobalUser | null>(null)
   const [saving, setSaving] = useState(false)
   const [toast, setToast] = useState('')
 
@@ -236,10 +260,11 @@ function GlobalUsers({ token, request, roles, onError }: {
       {loading && !users && <p className="empty">Cargando usuarios…</p>}
       {users && (users.length ? <div className="scroll-table"><table><thead><tr><th>Nombre</th><th>Usuario</th><th>Email</th><th>Estado</th><th>Rol global</th><th>Acciones</th></tr></thead><tbody>{users.map(user => {
         const value = drafts[user.id] ?? user.rolGlobal ?? ''
-        return <tr key={user.id}><td>{fullName(user)}</td><td>{user.username || '—'}</td><td>{user.email}</td><td>{user.estado}</td><td><select aria-label={`Rol global de ${user.email}`} value={value} onChange={(event) => setDrafts(current => ({ ...current, [user.id]: event.target.value }))}><option value="">Sin rol global</option>{roles.map(role => <option key={role.id} value={role.nombre}>{role.nombre}</option>)}</select></td><td><button className="link-button" disabled={value === (user.rolGlobal ?? '')} onClick={() => setPending({ user, role: value })}>Guardar rol</button></td></tr>
+        return <tr key={user.id}><td>{fullName(user)}</td><td>{user.username || '—'}</td><td>{user.email}</td><td>{user.estado}</td><td><select aria-label={`Rol global de ${user.email}`} value={value} onChange={(event) => setDrafts(current => ({ ...current, [user.id]: event.target.value }))}><option value="">Sin rol global</option>{roles.map(role => <option key={role.id} value={role.nombre}>{role.nombre}</option>)}</select></td><td><div className="row-actions"><button className="link-button" disabled={value === (user.rolGlobal ?? '')} onClick={() => setPending({ user, role: value })}>Guardar rol</button><button className="link-button" onClick={() => setChangingPassword(user)}>Cambiar contraseña</button></div></td></tr>
       })}</tbody></table></div> : <p className="empty">No hay usuarios para los filtros seleccionados.</p>)}
     </section>
     {pending && <GlobalRoleDialog user={pending.user} role={pending.role} saving={saving} onCancel={() => setPending(null)} onConfirm={() => void save()} />}
+    {changingPassword && <ChangePasswordDialog user={{ usuarioId: changingPassword.id, nombre: changingPassword.nombre, apellido: changingPassword.apellido, username: changingPassword.username, email: changingPassword.email }} token={token} request={request} onClose={() => setChangingPassword(null)} />}
     {toast && <div className="toast" role="status">{toast}</div>}
   </div>
 }
@@ -260,6 +285,7 @@ function GlobalMemberships({ token, request, roles }: { token: string; request: 
   const [error, setError] = useState('')
   const [forbidden, setForbidden] = useState(false)
   const [editing, setEditing] = useState<GlobalMembershipRow | null>(null)
+  const [changingPassword, setChangingPassword] = useState<GlobalMembershipRow | null>(null)
   const [saving, setSaving] = useState(false)
   const [toast, setToast] = useState('')
 
@@ -308,9 +334,10 @@ function GlobalMemberships({ token, request, roles }: { token: string; request: 
     {error && <div className="alert error"><span>{error}</span></div>}
     {forbidden ? <div className="alert error"><span>Sin permisos para gestionar usuarios</span></div> : <section className="card table-card"><div className="card-heading"><div><h2>Membresías de usuarios</h2><p>Vista global por usuario y organización.</p></div>{loading && <span className="field-note"><span className="spinner" /> Cargando…</span>}</div>
       {loading && !rows && <p className="empty">Cargando membresías.</p>}
-      {rows && (rows.length ? <div className="scroll-table"><table><thead><tr><th>Usuario</th><th>Nombre</th><th>DNI</th><th>Email</th><th>Organización</th><th>Rol</th><th>Estado</th><th>Rol global</th><th>Alta</th><th>Acciones</th></tr></thead><tbody>{rows.map((row, index) => <tr key={`${row.usuarioId}-${row.organizacionId ?? 'none'}-${index}`}><td>{row.username || '-'}</td><td>{fullName(row)}</td><td>{row.dni || '-'}</td><td>{row.email}</td><td>{row.organizacionNombre ?? 'Sin organización'}</td><td>{row.rol ?? '-'}</td><td>{row.membresiaEstado ?? row.estado ?? '-'}</td><td>{row.rolGlobal ?? '-'}</td><td>{formatDate(row.createdAt ?? null)}</td><td><button className="link-button" onClick={() => setEditing(row)}>Editar</button></td></tr>)}</tbody></table></div> : <p className="empty">No hay usuarios para los filtros seleccionados.</p>)}
+      {rows && (rows.length ? <div className="scroll-table"><table><thead><tr><th>Usuario</th><th>Nombre</th><th>DNI</th><th>Email</th><th>Organización</th><th>Rol</th><th>Estado</th><th>Rol global</th><th>Alta</th><th>Acciones</th></tr></thead><tbody>{rows.map((row, index) => <tr key={`${row.usuarioId}-${row.organizacionId ?? 'none'}-${index}`}><td>{row.username || '-'}</td><td>{fullName(row)}</td><td>{row.dni || '-'}</td><td>{row.email}</td><td>{row.organizacionNombre ?? 'Sin organización'}</td><td>{row.rol ?? '-'}</td><td>{row.membresiaEstado ?? row.estado ?? '-'}</td><td>{row.rolGlobal ?? '-'}</td><td>{formatDate(row.createdAt ?? null)}</td><td><div className="row-actions"><button className="link-button" onClick={() => setEditing(row)}>Editar</button><button className="link-button" onClick={() => setChangingPassword(row)}>Cambiar contraseña</button></div></td></tr>)}</tbody></table></div> : <p className="empty">No hay usuarios para los filtros seleccionados.</p>)}
     </section>}
     {editing && <MembershipEditDialog row={editing} roles={roles} saving={saving} onCancel={() => setEditing(null)} onSave={(form) => void save(form)} />}
+    {changingPassword && <ChangePasswordDialog user={changingPassword} token={token} request={request} onClose={() => setChangingPassword(null)} />}
     {toast && <div className="toast" role="status">{toast}</div>}
   </div>
 }
@@ -329,5 +356,67 @@ function MembershipEditDialog({ row, roles, saving, onCancel, onSave }: { row: G
     </div>
     {row.organizacionId == null && <p className="field-note">Este usuario no tiene organización asociada; solo se actualizarán sus datos.</p>}
     <div className="action-group"><button className="secondary" type="button" onClick={onCancel} disabled={saving}>Cancelar</button><button className="primary" disabled={saving}>{saving ? <><span className="spinner" />Guardando…</> : 'Guardar cambios'}</button></div>
+  </form></div>
+}
+
+function ChangePasswordDialog({ user, token, request, onClose }: {
+  user: PasswordTarget; token: string; request: Request; onClose: () => void
+}) {
+  const [password, setPassword] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [details, setDetails] = useState<PasswordErrorDetail[]>([])
+  const [result, setResult] = useState<PasswordReset | null>(null)
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 2500)
+    return () => clearTimeout(timer)
+  }, [copied])
+
+  const displayName = [user.apellido, user.nombre].filter(Boolean).join(', ') || user.username || user.email
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    setError(''); setDetails([])
+    if (!password.trim()) return setError('Ingresá la nueva contraseña.')
+    if (password.length < 8) return setError('La contraseña debe tener al menos 8 caracteres.')
+    if (password.length > 100) return setError('La contraseña debe tener como máximo 100 caracteres.')
+    if (password !== confirmation) return setError('Las contraseñas no coinciden.')
+    setSaving(true)
+    try {
+      const response = await request<PasswordReset>(token, `/api/v1/admin/usuarios/${user.usuarioId}/password`, {
+        method: 'PUT', body: JSON.stringify({ password }),
+      })
+      setResult(response)
+    } catch (exception) {
+      const parsed = passwordError(exception)
+      setError(parsed.message); setDetails(parsed.details)
+    } finally { setSaving(false) }
+  }
+
+  return <div className="modal-backdrop"><form className="modal" onSubmit={submit}>
+    <div className="card-heading"><div><h2>Cambiar contraseña</h2><p>{displayName} · {user.email}</p></div><button className="close" type="button" onClick={onClose} aria-label="Cerrar">×</button></div>
+    {result
+      ? <>
+        <div className="result">
+          <div><p className="eyebrow">CONTRASEÑA ACTUALIZADA</p><h2>Usuario #{result.usuarioId}</h2><p>{result.username} · {result.email}</p></div>
+          <div className="stat"><span>Contraseña efectiva (se muestra una sola vez)</span><div className="inline-field"><strong>{result.password}</strong><button type="button" className="secondary" onClick={() => { void copyText(result.password); setCopied(true) }}>{copied ? 'Copiada' : 'Copiar contraseña'}</button></div></div>
+        </div>
+        <div className="notice">Entregá esta contraseña al usuario. No se volverá a mostrar.</div>
+        <div className="action-group"><button className="primary" type="button" onClick={onClose}>Cerrar</button></div>
+      </>
+      : <>
+        <div className="form-grid">
+          <label>Nueva contraseña<div className="inline-field"><input type={showPassword ? 'text' : 'password'} value={password} minLength={8} maxLength={100} autoComplete="new-password" onChange={event => setPassword(event.target.value)} required /><button type="button" className="secondary" onClick={() => setShowPassword(value => !value)}>{showPassword ? 'Ocultar' : 'Mostrar'}</button></div></label>
+          <label>Confirmar contraseña<input type={showPassword ? 'text' : 'password'} value={confirmation} minLength={8} maxLength={100} autoComplete="new-password" onChange={event => setConfirmation(event.target.value)} required /></label>
+        </div>
+        {error && <div className="alert error"><span>{error}</span></div>}
+        {details.length > 0 && <div className="row-error-list"><p>Detalles de validación</p><ul>{details.map((detail, index) => <li key={`${detail.field ?? 'general'}-${index}`}><strong>{detail.field ?? 'general'}:</strong> {detail.message}</li>)}</ul></div>}
+        <div className="action-group"><button className="secondary" type="button" onClick={onClose} disabled={saving}>Cancelar</button><button className="primary" disabled={saving}>{saving ? <><span className="spinner" />Guardando…</> : 'Cambiar contraseña'}</button></div>
+      </>}
   </form></div>
 }
