@@ -8,12 +8,14 @@ import {
   importarConcursos,
   listarConcursos,
   obtenerConcurso,
+  obtenerUltimaImportacion,
   type Concurso,
   type ConcursoDatosExtras,
   type ConcursoExtrasUpdate,
   type Request,
   type ResumenImportacion,
   type SpringPage,
+  type UltimaImportacion,
 } from './services/concursoService'
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024
@@ -63,6 +65,15 @@ function formatDateTime(value?: string | null) {
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat('es-AR', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }
 
+function archivoActualizacion(result: { archivoModificadoEn: string | null; archivoModificadoPor: string | null }) {
+  if (!result.archivoModificadoEn && !result.archivoModificadoPor) {
+    return 'El archivo no informa la fecha ni el usuario de su última actualización.'
+  }
+  if (!result.archivoModificadoEn) return `Última actualización del archivo: fecha no informada · ${result.archivoModificadoPor}`
+  if (!result.archivoModificadoPor) return `Última actualización del archivo: ${formatDateTime(result.archivoModificadoEn)} · usuario no informado`
+  return `Última actualización del archivo: ${formatDateTime(result.archivoModificadoEn)} por ${result.archivoModificadoPor}`
+}
+
 function displayName(row: Concurso) {
   return row.apellidoYNombre || row.nombreLimpio || `Concurso #${row.id}`
 }
@@ -81,6 +92,14 @@ function importError(error: unknown) {
     if (error.status === 413) return 'El archivo es demasiado grande para el servidor.'
     if (error.status === 400) return error.message || 'El archivo no es válido o no pudo procesarse.'
     if (error.status === 500) return 'Ocurrió un error en el servidor al importar el archivo. Intentá nuevamente.'
+  }
+  return message(error)
+}
+
+function lastImportLoadError(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 403) return 'Sin permiso para consultar la última importación.'
+    if (error.status === 500) return 'Ocurrió un error en el servidor al consultar la última importación.'
   }
   return message(error)
 }
@@ -235,6 +254,24 @@ function ConcursosImport({ token, request, onImported, onNotify }: {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [inputKey, setInputKey] = useState(0)
+  const [lastImport, setLastImport] = useState<UltimaImportacion | null>(null)
+  const [lastImportLoading, setLastImportLoading] = useState(true)
+  const [lastImportError, setLastImportError] = useState('')
+
+  const loadLastImport = useCallback(async () => {
+    setLastImportLoading(true)
+    setLastImportError('')
+    try {
+      setLastImport(await obtenerUltimaImportacion(token, request))
+    } catch (exception) {
+      setLastImport(null)
+      setLastImportError(lastImportLoadError(exception))
+    } finally {
+      setLastImportLoading(false)
+    }
+  }, [token, request])
+
+  useEffect(() => { void loadLastImport() }, [loadLastImport])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -248,6 +285,7 @@ function ConcursosImport({ token, request, onImported, onNotify }: {
       setResult(summary)
       onImported()
       onNotify('Importación de concursos completada.')
+      await loadLastImport()
     } catch (exception) {
       setResult(null)
       setError(importError(exception))
@@ -265,7 +303,26 @@ function ConcursosImport({ token, request, onImported, onNotify }: {
 
   return <div className="stack">
     <section className="card">
-      <div className="card-heading"><div><h2>Importar concursos</h2><p>Seleccioná el Excel de concursos (.xlsx o .xls, hasta 10 MB). La importación es idempotente y no sobrescribe los datos extras cargados manualmente.</p></div></div>
+      <div className="card-heading"><div><h2>Última importación</h2><p>Información de la última carga registrada para concursos.</p></div></div>
+      {lastImportLoading && <p className="empty">Cargando última importación…</p>}
+      {!lastImportLoading && lastImportError && <div className="alert error"><span>{lastImportError}</span></div>}
+      {!lastImportLoading && !lastImportError && (lastImport
+        ? <div>
+            <p className="eyebrow">ÚLTIMA CARGA REGISTRADA</p>
+            <h3>{lastImport.archivoOrigen || 'Archivo Excel'}</h3>
+            <p>{formatDateTime(lastImport.fecha)} · por {lastImport.usuario}</p>
+            <p className="muted">{archivoActualizacion(lastImport)}</p>
+            <div className="stat-grid">
+              <ImportStat label="Total" value={lastImport.totalFilas} />
+              <ImportStat label="Insertados" value={lastImport.insertados} />
+              <ImportStat label="Actualizados" value={lastImport.actualizados} />
+              <ImportStat label="Omitidos" value={lastImport.omitidos} />
+            </div>
+          </div>
+        : <p className="empty">Todavía no se realizó ninguna importación.</p>)}
+    </section>
+    <section className="card">
+      <div className="card-heading"><div><h2>Importar vacantes</h2><p>Seleccioná el Excel de vacantes (.xlsx o .xls, hasta 10 MB). La importación es idempotente y no sobrescribe los datos extras cargados manualmente.</p></div></div>
       <form className="upload-form" onSubmit={submit}>
         <label className="file-input">Archivo Excel<input key={inputKey} type="file" aria-label="Archivo Excel" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" onChange={event => { setFile(event.target.files?.[0] ?? null); setError(''); setResult(null) }} /><span>{file ? file.name : 'Seleccionar archivo .xlsx o .xls'}</span></label>
         <div className="import-actions">
@@ -276,7 +333,7 @@ function ConcursosImport({ token, request, onImported, onNotify }: {
       {error && <div className="alert error"><span>{error}</span></div>}
     </section>
     {result && <section className="card result">
-      <div><p className="eyebrow">IMPORTACIÓN COMPLETADA</p><h2>{result.archivoOrigen || 'Archivo Excel'}</h2><p>{formatDateTime(result.fecha)} · {result.totalFilas} filas procesadas{result.omitidos ? ` · ${result.omitidos} omitidas` : ' · sin filas omitidas'}</p></div>
+      <div><p className="eyebrow">IMPORTACIÓN COMPLETADA</p><h2>{result.archivoOrigen || 'Archivo Excel'}</h2><p>{formatDateTime(result.fecha)} · {result.totalFilas} filas procesadas{result.omitidos ? ` · ${result.omitidos} omitidas` : ' · sin filas omitidas'}</p><p className="muted">{archivoActualizacion(result)}</p></div>
       <div className="stat-grid">
         <ImportStat label="Total" value={result.totalFilas} />
         <ImportStat label="Insertados" value={result.insertados} />

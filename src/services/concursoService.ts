@@ -63,11 +63,26 @@ export type FilaOmitida = { fila: number; motivo: string }
 export type ResumenImportacion = {
   archivoOrigen: string
   fecha: string
+  archivoModificadoEn: string | null
+  archivoModificadoPor: string | null
   totalFilas: number
   insertados: number
   actualizados: number
   omitidos: number
   errores: FilaOmitida[]
+}
+
+export type UltimaImportacion = {
+  id: number
+  archivoOrigen: string
+  fecha: string
+  usuario: string
+  archivoModificadoEn: string | null
+  archivoModificadoPor: string | null
+  totalFilas: number
+  insertados: number
+  actualizados: number
+  omitidos: number
 }
 
 export type ConcursoExtrasUpdate = {
@@ -108,6 +123,12 @@ export async function importarConcursos(token: string, file: File, request: Requ
   const form = new FormData()
   form.append('file', file)
   return request<ResumenImportacion>(token, '/api/v1/concursos/importar-excel', { method: 'POST', body: form })
+}
+
+/** Devuelve la última importación registrada o `null` si todavía no se importó ningún Excel. */
+export async function obtenerUltimaImportacion(token: string, request: Request = api): Promise<UltimaImportacion | null> {
+  const data = await request<UltimaImportacion | null>(token, '/api/v1/concursos/importaciones/ultima')
+  return data && typeof data === 'object' && 'id' in data ? data : null
 }
 
 export async function listarConcursos(token: string, filters: ConcursoFilters, request: Request = api): Promise<SpringPage<Concurso>> {
